@@ -13,7 +13,7 @@ signal share
 signal share_png(bytes: PackedByteArray)
 
 const Art := preload("res://scripts/Art.gd")
-const BUILD := "0.5.7"
+const BUILD := "0.6.0"
 
 var gfx: Control
 var title_ui: Control

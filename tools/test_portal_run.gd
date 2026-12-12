@@ -11,7 +11,12 @@ class MockAd extends RefCounted:
 		asked.append(kind)
 		await Engine.get_main_loop().create_timer(0.4).timeout
 		return "finished"
+class MockData extends RefCounted:
+	var store := {}
+	func data_set_item(k: String, v: String): store[k] = v
+	func data_get_item(k: String) -> String: return store.get(k, "")
 class MockCG extends Node:
+	var Data := MockData.new()
 	var Game := MockGame.new()
 	var Ad := MockAd.new()
 	func is_initialised_async():
@@ -21,6 +26,11 @@ func _initialize() -> void:
 func _ok(c: bool, m: String) -> void:
 	print(("PASS  " if c else "FAIL  ") + m)
 func _run() -> void:
+	load("res://scripts/Portal.gd").allow_override = true
+	# the real addon autoloads exist in this project now: move them aside so the MOCK is the one the shim finds
+	for nm in ["CrazyGames", "CrazyGamesBridge"]:
+		var real = root.get_node_or_null(nm)
+		if real: real.name = nm + "Real"
 	var cg := MockCG.new(); cg.name = "CrazyGames"; root.add_child(cg)
 	var run: Node2D = load("res://scenes/Run.tscn").instantiate()
 	root.add_child(run)
@@ -47,4 +57,7 @@ func _run() -> void:
 	_ok(not run.portal.in_ad and not run.sfx.muted and run.music.enabled, "sound back after the ad")
 	await create_timer(1.5).timeout
 	_ok(run.state == "countdown" or run.state == "run", "a new run starts after the ad (state " + run.state + ")")
+	# progress through the Data module
+	var saved: String = Marshalls.base64_to_utf8(cg.Data.store.get("run", ""))
+	_ok(saved.contains("\"best\""), "progress is saved through the Data module")
 	quit()

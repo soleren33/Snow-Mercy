@@ -136,6 +136,7 @@ func _ready() -> void:
 	add_child(portal)
 	portal.ad_started.connect(_on_ad_started)
 	portal.ad_finished.connect(_on_ad_finished)
+	call_deferred("_sync_portal_data")
 	analytics = AnalyticsScript.new()
 	add_child(analytics)
 	var cl := CanvasLayer.new()
@@ -571,6 +572,27 @@ func _apply_settings() -> void:
 	music.enabled = music_on and not pm
 	hud.set_toggles(sfx_on, music_on)
 
+# the portal build: once the SDK is up, take the saved progress it holds (a logged-in player's other device) and keep the better of the two
+func _sync_portal_data() -> void:
+	if portal == null or not portal.active:
+		return
+	if not portal.ready_sdk:
+		await portal.sdk_ready
+	var txt: String = portal.load_data("run")
+	if txt == "":
+		_save()   # nothing there yet: seed it with what this device has
+		return
+	var j = JSON.parse_string(txt)
+	if j is Dictionary:
+		best = maxi(best, int(j.get("best", 0)))
+		best_m = maxi(best_m, int(j.get("best_m", 0)))
+		runs = maxi(runs, int(j.get("runs", 0)))
+		total_eaten = maxi(total_eaten, int(j.get("eaten", 0)))
+		sfx_on = bool(j.get("sfx", sfx_on))
+		music_on = bool(j.get("music", music_on))
+		_apply_settings()
+		_save()
+
 func _load() -> void:
 	if FileAccess.file_exists(SAVE_PATH):
 		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
@@ -589,7 +611,10 @@ func _load() -> void:
 func _save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"best": best, "best_m": best_m, "sfx": sfx_on, "music": music_on, "runs": runs, "eaten": total_eaten, "last_day": int(Time.get_unix_time_from_system() / 86400.0)}))
+		var txt := JSON.stringify({"best": best, "best_m": best_m, "sfx": sfx_on, "music": music_on, "runs": runs, "eaten": total_eaten, "last_day": int(Time.get_unix_time_from_system() / 86400.0)})
+		f.store_string(txt)
+		if portal != null:
+			portal.save_data("run", txt)   # the same progress, through the CrazyGames Data module (no-op outside the portal build)
 
 func meters() -> int:
 	return int(dist / 20.0)

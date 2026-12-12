@@ -21,6 +21,11 @@ func _initialize() -> void:
 func _ok(c: bool, m: String) -> void:
 	print(("PASS  " if c else "FAIL  ") + m)
 func _run() -> void:
+	load("res://scripts/Portal.gd").allow_override = true
+	# the real addon autoloads exist in this project now: move them aside so the MOCK is the one the shim finds
+	for nm in ["CrazyGames", "CrazyGamesBridge"]:
+		var real = root.get_node_or_null(nm)
+		if real: real.name = nm + "Real"
 	var cg := MockCG.new()
 	cg.name = "CrazyGames"
 	root.add_child(cg)
