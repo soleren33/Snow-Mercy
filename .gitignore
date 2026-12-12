@@ -1,0 +1,6 @@
+.godot/
+build/
+*.tmp
+# originals and experiments from the v0.5 music work (large; the shipped tiers are in assets/audio/music)
+tools/music_src/
+tools/music_v05_candidates/
