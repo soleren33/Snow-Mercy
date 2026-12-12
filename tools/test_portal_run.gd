@@ -4,7 +4,8 @@ class MockGame extends RefCounted:
 	var log: Array = []
 	func gameplay_start(): log.append("start")
 	func gameplay_stop(): log.append("stop")
-	func get_game_settings(): return {"muteAudio": false}
+	var mute := false
+	func get_game_settings(): return {"muteAudio": mute}
 class MockAd extends RefCounted:
 	var asked: Array = []
 	func request_ad_async(kind: String):
@@ -18,6 +19,7 @@ class MockData extends RefCounted:
 class MockCG extends Node:
 	var Data := MockData.new()
 	var Game := MockGame.new()
+	var muted := false
 	var Ad := MockAd.new()
 	func is_initialised_async():
 		await Engine.get_main_loop().create_timer(0.05).timeout
@@ -57,6 +59,13 @@ func _run() -> void:
 	_ok(not run.portal.in_ad and not run.sfx.muted and run.music.enabled, "sound back after the ad")
 	await create_timer(1.5).timeout
 	_ok(run.state == "countdown" or run.state == "run", "a new run starts after the ad (state " + run.state + ")")
+	# the portal mute switch
+	cg.Game.mute = true
+	await create_timer(1.4).timeout
+	_ok(run.sfx.muted and not run.music.enabled, "portal mute: the game goes silent within a second")
+	cg.Game.mute = false
+	await create_timer(1.4).timeout
+	_ok(not run.sfx.muted and run.music.enabled, "portal unmute: the sound comes back")
 	# progress through the Data module
 	var saved: String = Marshalls.base64_to_utf8(cg.Data.store.get("run", ""))
 	_ok(saved.contains("\"best\""), "progress is saved through the Data module")

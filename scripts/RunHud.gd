@@ -9,11 +9,15 @@ signal restart
 signal toggle_sfx
 signal toggle_music
 signal toggle_fullscreen
+# CrazyGames prohibits custom in-game fullscreen buttons (they can interfere with monetization): the portal build has none, and never fullscreens by itself
+var portal_build := OS.has_feature("crazygames")
+var _pause_fs: Button
+var _pause_menu: Button
 signal share
 signal share_png(bytes: PackedByteArray)
 
 const Art := preload("res://scripts/Art.gd")
-const BUILD := "0.6.0"
+const BUILD := "0.6.8"
 
 var gfx: Control
 var title_ui: Control
@@ -216,10 +220,18 @@ func _build_title() -> Control:
 	_layout_icons()
 	return c
 
+# the portal build: no fullscreen button on the pause card either, and the Main menu button takes its place
+func apply_portal_ui() -> void:
+	if _pause_fs == null or _pause_menu == null:
+		return
+	_pause_fs.visible = not portal_build
+	_pause_menu.position = Vector2(160, 790) if portal_build else Vector2(160, 886)
+	_layout_icons()
+
 func _layout_icons() -> void:
 	var vis: Array = []
 	for e in _title_icons:
-		var show: bool = not (phone and e.k == "full")
+		var show: bool = not ((phone or portal_build) and e.k == "full")
 		e.b.visible = show
 		e.l.visible = show
 		if show:
@@ -388,6 +400,9 @@ func _build_pause() -> Control:
 	var mn := _button("Main menu", Vector2(160, 886), Vector2(400, 80), 38)
 	mn.pressed.connect(func(): menu.emit())
 	c.add_child(mn)
+	_pause_fs = fsb
+	_pause_menu = mn
+	apply_portal_ui()
 	return c
 
 const OUTCOMES := {
@@ -569,7 +584,7 @@ func set_phone(is_phone: bool, is_ios: bool) -> void:
 		play_main.text = "TAP TO PLAY"
 		play_main.add_theme_font_size_override("font_size", 58)
 		play_main.position = Vector2(0, 8)
-		play_sub.text = "Hold your phone upright" if is_ios else "Opens full screen"
+		play_sub.text = "" if portal_build else ("Hold your phone upright" if is_ios else "Opens full screen")
 	else:
 		play_main.text = "PLAY"
 		play_main.add_theme_font_size_override("font_size", 72)

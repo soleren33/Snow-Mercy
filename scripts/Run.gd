@@ -91,6 +91,12 @@ var count_t := 0.0
 var demo := false
 var fade_rect: ColorRect
 var _fading := false
+var _ad_hold := false        # waiting for an ad between runs (portal build)
+var _ad_cancelled := false
+var _ad_layer: CanvasLayer
+var _ad_label: Label
+var _ad_continue: Button
+var _ad_slow_id := 0
 var landscape_touch := false
 var _land_t := 0.0
 var spray: CPUParticles2D
@@ -118,6 +124,8 @@ var _run_clock := 0.0
 func _ready() -> void:
 	randomize()
 	call_deferred("_debug_label")
+	if PORTAL_AUTOSTART and OS.has_feature("crazygames"):
+		call_deferred("_portal_autostart")
 	# on a phone in a browser, draw the game at its own 720x1280 and scale it up: far fewer pixels to fill
 	if OS.has_feature("web") and DisplayServer.is_touchscreen_available():
 		get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -136,6 +144,8 @@ func _ready() -> void:
 	add_child(portal)
 	portal.ad_started.connect(_on_ad_started)
 	portal.ad_finished.connect(_on_ad_finished)
+	portal.mute_changed.connect(func(_m): _apply_settings())
+	portal.status.connect(_on_portal_status)
 	call_deferred("_sync_portal_data")
 	analytics = AnalyticsScript.new()
 	add_child(analytics)
@@ -242,6 +252,14 @@ func _bg_shrink() -> int:
 
 # ?dbg=1 shows what the browser is doing with the canvas (device pixel ratio, canvas pixels, window size): a blurry game on a PC is usually the browser stretching
 # a small canvas, and this line says whether that is happening
+# CrazyGames times the load until the first gameplayStart and asks that new players land in gameplay at once (at most one click): in the portal build the
+# first run begins by itself, on the same countdown, instead of waiting at the title for PLAY. The title is still there after "Main menu".
+const PORTAL_AUTOSTART := false   # false: the CrazyGames build opens on the title like the itch.io one (their rule allows one click). true: the first run starts by itself.
+func _portal_autostart() -> void:
+	await get_tree().create_timer(0.6).timeout
+	if state == "title":
+		restart()
+
 func _debug_label() -> void:
 	if not OS.has_feature("web"):
 		return
@@ -503,11 +521,20 @@ func _go_play() -> void:
 
 	if _fading:
 		return
+	print("Run: play pressed, state=", state, " ad_hold=", _ad_hold, " portal_active=", portal != null and portal.active)
+	if _ad_hold:
+		return   # PLAY AGAIN pressed twice while the ad wait is on
 	if state == "over" and portal != null and portal.active:
-		_fading = true   # the ad holds the game: nothing can be pressed until it is over
+		_ad_hold = true   # a separate hold, NOT _fading: the Main menu button must keep working while we wait for an ad
+		_ad_cancelled = false
+		create_tween().tween_property(fade_rect, "modulate:a", 1.0, 0.16)   # the screen goes dark at once: the wait for the ad never looks like a frozen button
 		await portal.midgame_break()
-		_fading = false
-	if _is_phone_web() and not _is_fullscreen():
+		_ad_hold = false
+		_ad_ui_hide()
+		if _ad_cancelled or state != "over":
+			_ad_cancelled = false
+			return   # the player went to the menu meanwhile
+	if _is_phone_web() and not _is_fullscreen() and not OS.has_feature("crazygames"):
 		_enter_fullscreen()
 	_fading = true
 	var tw := create_tween()
@@ -519,6 +546,9 @@ func _go_play() -> void:
 func _go_title() -> void:
 	if _fading:
 		return
+	if _ad_hold and portal != null:
+		_ad_cancelled = true
+		portal.cancel_break()
 	_fading = true
 	var tw := create_tween()
 	tw.tween_property(fade_rect, "modulate:a", 1.0, 0.16)
@@ -558,6 +588,52 @@ func toggle_pause() -> void:
 		state = "run"
 		music.duck(false)
 		portal.gameplay_start()
+
+# the screen shown while the game waits for an ad: what is happening, and a way out if an ad that started never reports that it finished
+func _ad_ui_build() -> void:
+	if _ad_layer != null:
+		return
+	_ad_layer = CanvasLayer.new()
+	_ad_layer.layer = 130
+	_ad_layer.visible = false
+	add_child(_ad_layer)
+	_ad_label = Label.new()
+	_ad_label.position = Vector2(0, 560)
+	_ad_label.size = Vector2(720, 80)
+	_ad_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ad_label.add_theme_font_override("font", font)
+	_ad_label.add_theme_font_size_override("font_size", 44)
+	_ad_label.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	_ad_layer.add_child(_ad_label)
+	_ad_continue = Button.new()
+	_ad_continue.text = "Continue"
+	_ad_continue.position = Vector2(210, 680)
+	_ad_continue.size = Vector2(300, 84)
+	_ad_continue.add_theme_font_override("font", font)
+	_ad_continue.add_theme_font_size_override("font_size", 40)
+	_ad_continue.visible = false
+	_ad_continue.pressed.connect(func(): portal.cancel_break())
+	_ad_layer.add_child(_ad_continue)
+
+func _on_portal_status(text: String) -> void:
+	if not _ad_hold:
+		return
+	_ad_ui_build()
+	_ad_layer.visible = true
+	_ad_label.text = text
+	if text == "Ad playing":
+		# an ad that started but never says it is finished: offer a way on after 10 s
+		_ad_slow_id += 1
+		var my := _ad_slow_id
+		get_tree().create_timer(10.0).timeout.connect(func():
+			if my == _ad_slow_id and _ad_hold and portal.in_ad and _ad_continue != null:
+				_ad_continue.visible = true)
+
+func _ad_ui_hide() -> void:
+	_ad_slow_id += 1
+	if _ad_layer != null:
+		_ad_layer.visible = false
+		_ad_continue.visible = false
 
 func _on_ad_started() -> void:
 	sfx.muted = true
@@ -631,7 +707,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_save()
 			return
 		if ev.keycode == KEY_F:
-			_toggle_fullscreen()
+			if not OS.has_feature("crazygames"):   # no custom fullscreen on CrazyGames
+				_toggle_fullscreen()
 			return
 		if ev.keycode == KEY_ESCAPE or ev.keycode == KEY_P:
 			toggle_pause()
